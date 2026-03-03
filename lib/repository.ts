@@ -20,10 +20,35 @@ async function seedMongoIfNeeded() {
   }
 
   await connectToDatabase();
-  const existing = await CarModel.countDocuments();
-  if (existing === 0) {
-    await CarModel.insertMany(seedCars);
-    await InvoiceModel.insertMany(seedInvoices);
+  const [existingCars, existingInvoices, existingLogs] = await Promise.all([
+    CarModel.find({}, { carId: 1 }).lean(),
+    InvoiceModel.find({}, { invoiceId: 1 }).lean(),
+    ServiceLogModel.countDocuments()
+  ]);
+
+  const existingCarIds = new Set(
+    (existingCars as unknown as Array<{ carId?: string }>)
+      .map((item) => item.carId)
+      .filter(Boolean) as string[]
+  );
+  const existingInvoiceIds = new Set(
+    (existingInvoices as unknown as Array<{ invoiceId?: string }>)
+      .map((item) => item.invoiceId)
+      .filter(Boolean) as string[]
+  );
+
+  const missingCars = seedCars.filter((car) => !existingCarIds.has(car.carId));
+  const missingInvoices = seedInvoices.filter((invoice) => !existingInvoiceIds.has(invoice.invoiceId));
+
+  if (missingCars.length) {
+    await CarModel.insertMany(missingCars);
+  }
+
+  if (missingInvoices.length) {
+    await InvoiceModel.insertMany(missingInvoices);
+  }
+
+  if (existingLogs === 0) {
     await ServiceLogModel.insertMany(seedLogs);
   }
 
