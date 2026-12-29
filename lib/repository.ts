@@ -159,7 +159,7 @@ export async function markInvoicePaid(invoiceId: string) {
     const invoice = await InvoiceModel.findOneAndUpdate(
       { invoiceId },
       { status: 'paid', paidAt: new Date().toISOString() },
-      { new: true }
+      { returnDocument: 'after' }
     ).lean();
     return invoice as Invoice | null;
   }
