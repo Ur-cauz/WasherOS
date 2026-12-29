@@ -1,12 +1,12 @@
 'use client';
 
 import Script from 'next/script';
-import { useEffect, useMemo, useState } from 'react';
-import { ApiError, apiFetch } from '@/lib/api-client';
-import { DEMO_RAZORPAY_KEY } from '@/lib/constants';
+import { useState } from 'react';
+import { RAZORPAY_TEST_KEY } from '@/lib/constants';
 import { Invoice } from '@/lib/types';
-import { formatCurrency } from '@/lib/utils';
-import { Card } from './Card';
+import { formatCurrency, formatMonth } from '@/lib/utils';
+import { messageOf, post, useApi } from '@/lib/useApi';
+import { Waiting } from './Waiting';
 
 declare global {
   interface Window {
@@ -14,139 +14,62 @@ declare global {
   }
 }
 
-interface InvoicesResponse {
-  invoices: Invoice[];
-}
+const PAGE = 20;
+const FILTERS = [['unpaid', 'Not paid'], ['paid', 'Paid'], ['all', 'All']] as const;
 
 export function InvoiceView() {
-  const [invoices, setInvoices] = useState<Invoice[]>([]);
-  const [message, setMessage] = useState('');
-  const [filter, setFilter] = useState<'all' | 'paid' | 'unpaid'>('all');
-  const [loading, setLoading] = useState(false);
+  const { data, error, reload } = useApi<{ invoices: Invoice[] }>('/api/invoices');
+  const [filter, setFilter] = useState<(typeof FILTERS)[number][0]>('unpaid');
+  const [shown, setShown] = useState(PAGE);
+  const [note, setNote] = useState({ text: '', bad: false });
+  const [busy, setBusy] = useState(false);
+  if (!data) return <Waiting error={error} retry={reload} />;
 
-  const load = async () => {
-    const data = await apiFetch<InvoicesResponse>('/api/invoices');
-    setInvoices(data.invoices || []);
-  };
+  const totalOf = (status: Invoice['status']) => data.invoices.filter((item) => item.status === status).reduce((sum, item) => sum + item.amount, 0);
+  const list = data.invoices.filter((item) => filter === 'all' || item.status === filter);
 
-  useEffect(() => {
-    load().catch(() => undefined);
-  }, []);
-
-  const filtered = useMemo(() => {
-    if (filter === 'all') return invoices;
-    return invoices.filter((invoice) => invoice.status === filter);
-  }, [filter, invoices]);
-
-  const totalPaid = useMemo(
-    () => invoices.filter((item) => item.status === 'paid').reduce((sum, item) => sum + item.amount, 0),
-    [invoices]
-  );
-
-  const totalUnpaid = useMemo(
-    () => invoices.filter((item) => item.status === 'unpaid').reduce((sum, item) => sum + item.amount, 0),
-    [invoices]
-  );
-
-  const generateMonthly = async () => {
-    setLoading(true);
-    await apiFetch('/api/invoices', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'generate' })
-    });
-    setMessage('Monthly invoices generated/refreshed.');
-    await load();
-    setLoading(false);
-  };
-
-  const markPaid = async (invoiceId: string) => {
-    await apiFetch('/api/invoices', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ action: 'markPaid', invoiceId })
-    });
-    setMessage(`${invoiceId} marked as paid.`);
-    await load();
-  };
-
-  const payNow = (invoice: Invoice) => {
-    if (!window.Razorpay) {
-      markPaid(invoice.invoiceId).catch(() => undefined);
-      return;
+  const run = async (body: object, done: string) => {
+    setBusy(true);
+    try {
+      await post('/api/invoices', body);
+      await reload();
+      setNote({ text: done, bad: false });
+    } catch (problem) {
+      setNote({ text: messageOf(problem), bad: true });
+    } finally {
+      setBusy(false);
     }
-
-    const paymentObject = new window.Razorpay({
-      key: DEMO_RAZORPAY_KEY,
-      amount: invoice.amount * 100,
-      currency: 'INR',
-      name: 'WasherOS Demo',
-      description: `Invoice ${invoice.invoiceId}`,
-      handler: () => markPaid(invoice.invoiceId),
-      modal: {
-        ondismiss: () => setMessage('Payment popup closed.')
-      },
-      prefill: {
-        name: invoice.ownerName
-      }
-    });
-
-    paymentObject.open();
+  };
+  const pay = (invoice: Invoice) => {
+    const markPaid = () => run({ action: 'markPaid', invoiceId: invoice.invoiceId }, `${invoice.ownerName}’s invoice is paid.`);
+    if (!RAZORPAY_TEST_KEY || !window.Razorpay) return void markPaid();
+    new window.Razorpay({ key: RAZORPAY_TEST_KEY, amount: invoice.amount * 100, currency: 'INR', name: 'WasherOS demo', description: `Invoice ${invoice.invoiceId}`, prefill: { name: invoice.ownerName }, handler: markPaid }).open();
   };
 
   return (
-    <section className="screen stack-gap fade-in">
-      <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />
-      <div className="title-row">
-        <h1>Invoice Desk</h1>
-        <span className="muted">Demo payment flow</span>
+    <>
+      {RAZORPAY_TEST_KEY && <Script src="https://checkout.razorpay.com/v1/checkout.js" strategy="lazyOnload" />}
+      <h1>{totalOf('unpaid') ? `${formatCurrency(totalOf('unpaid'))} still to come` : 'Everything is paid'}</h1>
+      <p className="lead">{formatCurrency(totalOf('paid'))} is paid.</p>
+      <div className="bar">
+        <div className="choices" role="group" aria-label="Show">
+          {FILTERS.map(([id, label]) => <button key={id} aria-pressed={filter === id} onClick={() => { setFilter(id); setShown(PAGE); }}>{label}</button>)}
+        </div>
+        <button disabled={busy} onClick={() => run({ action: 'generate' }, 'Every car has an invoice for this month.')}>Make this month’s invoices</button>
       </div>
-
-      <div className="grid-2">
-        <Card title="Paid Revenue" value={formatCurrency(totalPaid)} tone="good" />
-        <Card title="Pending Amount" value={formatCurrency(totalUnpaid)} tone="warn" />
-      </div>
-
-      <div className="quick-row">
-        <button className="btn btn-primary" onClick={generateMonthly} type="button" disabled={loading}>
-          {loading ? 'Generating...' : 'Generate Monthly Invoices'}
-        </button>
-        <select className="select" value={filter} onChange={(e) => setFilter(e.target.value as 'all' | 'paid' | 'unpaid')}>
-          <option value="all">All</option>
-          <option value="paid">Paid</option>
-          <option value="unpaid">Unpaid</option>
-        </select>
-      </div>
-
-      {message && <p className="status-box">{message}</p>}
-
-      <div className="stack-gap">
-        {filtered.map((invoice) => (
-          <article key={invoice.invoiceId} className="invoice-card">
-            <div>
-              <h3>{invoice.invoiceId}</h3>
-              <p>{invoice.ownerName}</p>
-              <p className="muted">{invoice.month}</p>
-            </div>
-            <div className="invoice-right">
+      {note.text && <p className={note.bad ? 'note bad' : 'note'} role="status">{note.text}</p>}
+      {list.length === 0 ? <p className="soft">Nothing here.</p> : (
+        <ul className="rows">
+          {list.slice(0, shown).map((invoice) => (
+            <li key={invoice.invoiceId}>
+              <div><b>{invoice.ownerName}</b><span>{invoice.invoiceId}, {formatMonth(invoice.month)}</span></div>
               <strong>{formatCurrency(invoice.amount)}</strong>
-              <span className={invoice.status === 'paid' ? 'pill paid' : 'pill unpaid'}>{invoice.status}</span>
-              {invoice.status === 'unpaid' ? (
-                <button
-                  className="btn btn-primary"
-                  onClick={() => payNow(invoice)}
-                  type="button"
-                  style={{ minWidth: '120px' }}
-                >
-                  Pay Now
-                </button>
-              ) : (
-                <small className="muted">Paid {invoice.paidAt ? new Date(invoice.paidAt).toLocaleDateString() : ''}</small>
-              )}
-            </div>
-          </article>
-        ))}
-      </div>
-    </section>
+              {invoice.status === 'paid' ? <span className="good">Paid</span> : <button disabled={busy} onClick={() => pay(invoice)} aria-label={`Pay ${invoice.ownerName}’s invoice`}>Pay</button>}
+            </li>
+          ))}
+        </ul>
+      )}
+      {list.length > shown && <button className="more" onClick={() => setShown(shown + PAGE)}>Show more</button>}
+    </>
   );
 }

@@ -1,138 +1,75 @@
 'use client';
 
-import { FormEvent, useMemo, useState } from 'react';
+import { FormEvent, useState } from 'react';
 import QRCode from 'qrcode';
-import { apiFetch, ApiError } from '@/lib/api-client';
 import { formatCurrency } from '@/lib/utils';
+import { messageOf, post } from '@/lib/useApi';
 import { sanitizeDigits } from '@/lib/validators';
 
-interface CarCreateResponse {
-  car: { carId: string; qrData: string; ownerName: string; monthlyPrice: number };
-}
+interface NewCar { carId: string; qrData: string; ownerName: string; monthlyPrice: number }
+const EMPTY = { ownerName: '', flatNumber: '', phoneNumber: '', monthlyPrice: '' };
 
 export function AddCarForm() {
-  const [ownerName, setOwnerName] = useState('');
-  const [flatNumber, setFlatNumber] = useState('');
-  const [phoneNumber, setPhoneNumber] = useState('');
-  const [monthlyPrice, setMonthlyPrice] = useState('');
-  const [created, setCreated] = useState<CarCreateResponse['car'] | null>(null);
-  const [qrUrl, setQrUrl] = useState<string>('');
-  const [loading, setLoading] = useState(false);
+  const [form, setForm] = useState(EMPTY);
+  const [added, setAdded] = useState<{ car: NewCar; qr: string } | null>(null);
   const [error, setError] = useState('');
+  const [busy, setBusy] = useState(false);
+  const field = (name: keyof typeof EMPTY, digits = false) => ({
+    id: name,
+    value: form[name],
+    required: true,
+    autoComplete: 'off',
+    inputMode: digits ? ('numeric' as const) : undefined,
+    onChange: (e: React.ChangeEvent<HTMLInputElement>) => setForm({ ...form, [name]: digits ? sanitizeDigits(e.target.value) : e.target.value })
+  });
 
-  const previewData = useMemo(
-    () => `PREVIEW|${flatNumber || 'FLAT'}|${phoneNumber || 'PHONE'}`,
-    [flatNumber, phoneNumber]
-  );
-
-  const monthlyPriceValue = Number(monthlyPrice || '0');
-
-  const buildPreview = async () => {
-    const dataUrl = await QRCode.toDataURL(previewData, { width: 240, margin: 1 });
-    setQrUrl(dataUrl);
-  };
-
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setLoading(true);
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
     setError('');
-
     try {
-      const data = await apiFetch<CarCreateResponse>('/api/cars', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          ownerName,
-          flatNumber,
-          phoneNumber,
-          monthlyPrice: monthlyPriceValue
-        })
-      });
-
-      setCreated(data.car);
-      const finalQr = await QRCode.toDataURL(data.car.qrData, { width: 300, margin: 1 });
-      setQrUrl(finalQr);
-
-      setOwnerName('');
-      setFlatNumber('');
-      setPhoneNumber('');
-      setMonthlyPrice('');
-    } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message);
-      } else {
-        setError('Failed to create car record');
-      }
+      const { car } = await post<{ car: NewCar }>('/api/cars', { ...form, monthlyPrice: Number(form.monthlyPrice) });
+      setAdded({ car, qr: await QRCode.toDataURL(car.qrData, { width: 520, margin: 2 }) });
+      setForm(EMPTY);
+    } catch (problem) {
+      setError(messageOf(problem));
     } finally {
-      setLoading(false);
+      setBusy(false);
     }
   };
 
-  return (
-    <section className="screen stack-gap fade-in">
-      <div className="title-row">
-        <h1>Onboard New Car</h1>
-        <span className="muted">Creates invoice for current month</span>
-      </div>
-
-      <form className="stack-gap glass-card" onSubmit={submit}>
-        <div className="title-row">
-          <h3>Owner Details</h3>
-          <span className="muted">Quick add form</span>
-        </div>
-        <input value={ownerName} onChange={(e) => setOwnerName(e.target.value)} placeholder="Owner name" required />
-        <input value={flatNumber} onChange={(e) => setFlatNumber(e.target.value)} placeholder="Flat number" required />
-        <input
-          value={phoneNumber}
-          onChange={(e) => setPhoneNumber(sanitizeDigits(e.target.value))}
-          placeholder="Phone number"
-          maxLength={10}
-          required
-        />
-        <input
-          value={monthlyPrice}
-          onChange={(e) => setMonthlyPrice(sanitizeDigits(e.target.value))}
-          placeholder="Monthly price"
-          required
-        />
-
-        <article className="status-box soft-status">
-          <p className="muted">Invoice preview</p>
-          <strong>{monthlyPriceValue > 0 ? formatCurrency(monthlyPriceValue) : 'Enter monthly price'}</strong>
-        </article>
-
-        {error && <p className="error-text">{error}</p>}
-
-        <div className="row-gap">
-          <button className="btn btn-secondary" type="button" onClick={buildPreview}>
-            Preview QR
-          </button>
-          <button className="btn btn-primary" type="submit" disabled={loading}>
-            {loading ? 'Saving...' : 'Save Car + Generate QR'}
-          </button>
-        </div>
-      </form>
-
-      {qrUrl && (
-        <article className="qr-box glass-card">
-          <h3>{created ? `Printable QR - ${created.carId}` : 'Printable QR Preview'}</h3>
+  if (added) {
+    return (
+      <>
+        <h1>{added.car.ownerName}’s car is added</h1>
+        <p className="lead">Stick this code on the car. The first invoice is {formatCurrency(added.car.monthlyPrice)}.</p>
+        <figure className="qr">
           {/* eslint-disable-next-line @next/next/no-img-element */}
-          <img src={qrUrl} alt="QR code" width={260} height={260} />
-          <p className="mono">{created?.qrData || previewData}</p>
-          <div className="row-gap">
-            <button
-              className="btn btn-secondary"
-              onClick={() => navigator.clipboard.writeText(created?.qrData || previewData)}
-              type="button"
-            >
-              Copy QR Payload
-            </button>
-            <button className="btn btn-primary" onClick={() => window.print()} type="button">
-              Print QR
-            </button>
-          </div>
-        </article>
-      )}
-    </section>
+          <img src={added.qr} alt={`QR code for ${added.car.carId}`} width={260} height={260} />
+          <figcaption>{added.car.carId}</figcaption>
+        </figure>
+        <div className="acts">
+          <button className="main" onClick={() => window.print()}>Print the code</button>
+          <button onClick={() => setAdded(null)}>Add another car</button>
+        </div>
+      </>
+    );
+  }
+  return (
+    <>
+      <h1>Add a car</h1>
+      <form className="card" onSubmit={submit}>
+        <label htmlFor="ownerName">Owner’s name</label>
+        <input {...field('ownerName')} />
+        <label htmlFor="flatNumber">Flat number</label>
+        <input {...field('flatNumber')} />
+        <label htmlFor="phoneNumber">Phone number, 10 digits</label>
+        <input {...field('phoneNumber', true)} type="tel" maxLength={10} />
+        <label htmlFor="monthlyPrice">Price each month, in rupees</label>
+        <input {...field('monthlyPrice', true)} maxLength={6} />
+        {error && <p className="note bad" role="alert">{error}</p>}
+        <div className="acts"><button className="main" disabled={busy}>Add the car</button></div>
+      </form>
+    </>
   );
 }

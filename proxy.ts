@@ -2,7 +2,7 @@ import { NextResponse } from 'next/server';
 import type { NextRequest } from 'next/server';
 import { SESSION_COOKIE, defaultRouteForRole, isRouteAllowed, parseSessionCookie } from '@/lib/auth';
 
-export function middleware(request: NextRequest) {
+export function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
 
   if (pathname.startsWith('/api') || pathname.startsWith('/_next') || pathname === '/manifest.json' || pathname === '/sw.js') {

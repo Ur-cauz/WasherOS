@@ -14,3 +14,6 @@ export const formatCurrency = (amount: number) =>
 export const makeCarId = (count: number) => `CAR-${String(count + 1).padStart(4, '0')}`;
 
 export const makeInvoiceId = (count: number) => `INV-${String(count + 1).padStart(5, '0')}`;
+
+export const formatMonth = (month: string) =>
+  new Date(`${month}-01T00:00:00Z`).toLocaleDateString('en-IN', { month: 'long', year: 'numeric', timeZone: 'UTC' });

@@ -4,35 +4,18 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { DemoRole } from '@/lib/auth';
 
-const navByRole: Record<DemoRole, Array<{ href: string; label: string; short: string }>> = {
-  washer: [
-    { href: '/dashboard', label: 'Dashboard', short: 'DB' },
-    { href: '/scan', label: 'Scan', short: 'SC' }
-  ],
-  owner: [
-    { href: '/cars/add', label: 'Add Car', short: 'AC' },
-    { href: '/invoices', label: 'Invoices', short: 'IN' },
-    { href: '/reports', label: 'Reports', short: 'RP' }
-  ],
-  society: [{ href: '/invoices', label: 'Invoices', short: 'IN' }]
+const PAGES: Record<DemoRole, Array<[string, string]>> = {
+  washer: [['/dashboard', 'Today'], ['/scan', 'Wash a car']],
+  owner: [['/cars/add', 'Add a car'], ['/invoices', 'Invoices'], ['/reports', 'Money']],
+  society: []
 };
 
 export function ShellNav({ role }: { role: DemoRole }) {
   const pathname = usePathname();
-  const nav = navByRole[role];
-
+  if (!PAGES[role].length) return null;
   return (
-    <nav className="bottom-nav" data-count={nav.length}>
-      {nav.map((item) => (
-        <Link
-          key={item.href}
-          href={item.href}
-          className={pathname === item.href || pathname.startsWith(`${item.href}/`) ? 'nav-item active' : 'nav-item'}
-        >
-          <span className="nav-badge">{item.short}</span>
-          <span>{item.label}</span>
-        </Link>
-      ))}
+    <nav aria-label="Pages">
+      {PAGES[role].map(([href, label]) => <Link key={href} href={href} aria-current={pathname.startsWith(href) ? 'page' : undefined}>{label}</Link>)}
     </nav>
   );
 }

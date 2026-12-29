@@ -1,11 +1,11 @@
 {
-  "name": "WasherOS Demo",
+  "name": "WasherOS demo",
   "short_name": "WasherOS",
-  "description": "Demo-ready washer operations PWA",
-  "start_url": "/dashboard",
+  "description": "A demo app for looking after a car washing round.",
+  "start_url": "/",
   "display": "standalone",
-  "background_color": "#f3f7fb",
-  "theme_color": "#0f7aeb",
+  "background_color": "#03141b",
+  "theme_color": "#04202c",
   "icons": [
     {
       "src": "/icon-192.png",

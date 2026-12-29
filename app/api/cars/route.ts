@@ -1,14 +1,19 @@
 import { NextRequest, NextResponse } from 'next/server';
+import { allow, readBody } from '@/lib/guard';
 import { addCar, getCars } from '@/lib/repository';
 import { isPositiveAmount, isValidMobile, sanitizeText } from '@/lib/validators';
 
-export async function GET() {
+export async function GET(request: NextRequest) {
+  const { refusal } = allow(request, 'owner');
+  if (refusal) return refusal;
   const cars = await getCars();
   return NextResponse.json({ cars });
 }
 
 export async function POST(request: NextRequest) {
-  const body = await request.json();
+  const { refusal } = allow(request, 'owner');
+  if (refusal) return refusal;
+  const body = await readBody(request);
 
   const ownerName = sanitizeText(String(body.ownerName || ''));
   const flatNumber = sanitizeText(String(body.flatNumber || ''));

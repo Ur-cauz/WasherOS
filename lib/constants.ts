@@ -1,2 +1,4 @@
-export const APP_NAME = process.env.NEXT_PUBLIC_APP_NAME || 'WasherOS Demo';
-export const DEMO_RAZORPAY_KEY = process.env.NEXT_PUBLIC_RAZORPAY_KEY || 'rzp_test_demo';
+const key = process.env.NEXT_PUBLIC_RAZORPAY_KEY ?? '';
+
+// Payments are not checked on the server, so only test keys may open the payment window.
+export const RAZORPAY_TEST_KEY = key.startsWith('rzp_test_') ? key : '';

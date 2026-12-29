@@ -1,93 +1,56 @@
 'use client';
 
 import { FormEvent, useState } from 'react';
-import { useRouter } from 'next/navigation';
-import { apiFetch, ApiError } from '@/lib/api-client';
-import { APP_NAME } from '@/lib/constants';
-import { DemoRole } from '@/lib/auth';
+import { DemoRole, defaultRouteForRole } from '@/lib/auth';
+import { messageOf, post } from '@/lib/useApi';
 import { sanitizeDigits } from '@/lib/validators';
 
-const roles: Array<{ id: DemoRole; title: string; subtitle: string }> = [
-  { id: 'washer', title: 'Washer', subtitle: 'Dashboard + Scan only' },
-  { id: 'owner', title: 'Owner/Admin', subtitle: 'Cars, invoices, reports' },
-  { id: 'society', title: 'Society', subtitle: 'Invoices only' }
+const ROLES: Array<[DemoRole, string, string]> = [
+  ['washer', 'Washer', 'Sees today’s cars and marks them as washed'],
+  ['owner', 'Owner', 'Adds cars, sends invoices and follows the money'],
+  ['society', 'Housing society', 'Sees and pays the invoices']
 ];
 
 export default function LoginPage() {
-  const router = useRouter();
   const [mobile, setMobile] = useState('');
   const [role, setRole] = useState<DemoRole>('washer');
-  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
 
-  const submit = async (e: FormEvent) => {
-    e.preventDefault();
-    setError('');
-    setLoading(true);
-
+  const submit = async (event: FormEvent) => {
+    event.preventDefault();
+    setBusy(true);
     try {
-      await apiFetch('/api/auth/session', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ mobile, role })
-      });
-
-      localStorage.setItem('washeros_mobile', mobile);
-      localStorage.setItem('washeros_role', role);
-      router.push(role === 'washer' ? '/dashboard' : role === 'owner' ? '/cars/add' : '/invoices');
-      router.refresh();
-    } catch (e) {
-      if (e instanceof ApiError) {
-        setError(e.message);
-      } else {
-        setError('Login failed. Please try again.');
-      }
-    } finally {
-      setLoading(false);
+      await post('/api/auth/session', { mobile, role });
+      window.location.assign(defaultRouteForRole(role));
+    } catch (problem) {
+      setError(messageOf(problem));
+      setBusy(false);
     }
   };
 
   return (
-    <main className="auth-wrap">
-      <div className="auth-glow" />
-      <section className="auth-card glass-card fade-in">
-        <span className="eyebrow">Demo Access</span>
-        <h1>{APP_NAME}</h1>
-        <p>Login using mobile and choose the portal role for this demo session.</p>
-
-        <form onSubmit={submit} className="stack-gap">
-          <label htmlFor="mobile">Mobile Number</label>
-          <input
-            id="mobile"
-            type="tel"
-            inputMode="numeric"
-            maxLength={10}
-            value={mobile}
-            onChange={(e) => setMobile(sanitizeDigits(e.target.value))}
-            placeholder="Enter 10-digit mobile"
-            required
-          />
-
-          <div className="role-grid">
-            {roles.map((item) => (
-              <button
-                key={item.id}
-                type="button"
-                onClick={() => setRole(item.id)}
-                className={role === item.id ? 'role-option active' : 'role-option'}
-              >
-                <strong>{item.title}</strong>
-                <small>{item.subtitle}</small>
-              </button>
-            ))}
-          </div>
-
-          {error && <p className="error-text">{error}</p>}
-          <button type="submit" className="btn btn-primary" disabled={loading}>
-            {loading ? 'Signing in...' : `Enter as ${role === 'washer' ? 'Washer' : role === 'owner' ? 'Owner/Admin' : 'Society'}`}
-          </button>
-        </form>
-      </section>
+    <main id="sign-in">
+      {/* eslint-disable-next-line @next/next/no-img-element */}
+      <img src="/sticker.svg" width={116} height={116} alt="" />
+      <h1>WasherOS</h1>
+      <p className="lead">Look after a car washing round. This is a demo and all customers are invented.</p>
+      <form onSubmit={submit}>
+        <fieldset>
+          <legend>Try it as</legend>
+          {ROLES.map(([id, title, about]) => (
+            <label key={id} className="role">
+              <input type="radio" name="role" checked={role === id} onChange={() => setRole(id)} />
+              <span><b>{title}</b>{about}</span>
+            </label>
+          ))}
+        </fieldset>
+        <label htmlFor="mobile">Mobile number</label>
+        <input id="mobile" type="tel" inputMode="numeric" maxLength={10} minLength={10} value={mobile} onChange={(e) => setMobile(sanitizeDigits(e.target.value))} aria-describedby="mobile-help" required />
+        <p id="mobile-help" className="soft">Any 10 digits work, like 9000000000. Nothing is sent to it.</p>
+        {error && <p className="note bad" role="alert">{error}</p>}
+        <button className="main" disabled={busy}>Open the demo</button>
+      </form>
     </main>
   );
 }
